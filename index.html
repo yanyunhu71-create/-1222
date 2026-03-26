@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>单词消消乐</title>
+    <style>
+        :root {
+            --bg-color: #fdfaf0; /* 奶白色 */
+        }
+        body {
+            background-color: var(--bg-color);
+            font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 15px;
+            min-height: 100vh;
+            touch-action: manipulation;
+        }
+        h1 {
+            font-size: 2.2rem;
+            color: #333;
+            margin: 15px 0;
+            text-shadow: 1px 1px 3px rgba(0,0,0,0.1);
+        }
+
+        /* 管理区域 */
+        #admin-zone {
+            width: 100%;
+            max-width: 500px;
+            background: white;
+            padding: 10px;
+            border-radius: 15px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+            margin-bottom: 15px;
+            text-align: center;
+        }
+        input {
+            width: 35%;
+            padding: 10px;
+            margin: 5px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            outline: none;
+        }
+        button {
+            padding: 10px 20px;
+            background: #6c5ce7;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .hidden { display: none !important; }
+
+        #timer { font-size: 1.2rem; color: #666; margin-bottom: 10px; font-weight: bold; }
+
+        /* 游戏网格 */
+        #game-board {
+            display: grid;
+            /* 手机端适配：每行显示泡泡数量会根据屏幕宽度自动排布，电脑端则尽量铺开 */
+            grid-template-columns: repeat(auto-fill, minmax(85px, 1fr));
+            gap: 12px;
+            width: 100%;
+            max-width: 1200px;
+            justify-items: center;
+        }
+
+        /* 3D 泡泡设计 */
+        .bubble {
+            width: 85px;
+            height: 85px;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            color: white;
+            font-weight: 900;
+            font-size: 1.1rem;
+            text-align: center;
+            word-break: break-all;
+            padding: 10px;
+            box-sizing: border-box;
+            user-select: none;
+            transition: transform 0.1s, opacity 0.3s;
+            /* 3D 立体光感阴影 */
+            box-shadow: inset -6px -6px 12px rgba(0,0,0,0.2), 
+                        inset 8px 8px 16px rgba(255,255,255,0.4),
+                        0 6px 12px rgba(0,0,0,0.1);
+        }
+        
+        /* 选中高亮 */
+        .bubble.selected {
+            transform: scale(1.15);
+            box-shadow: 0 0 20px #ffea00, inset -3px -3px 8px rgba(0,0,0,0.2);
+            border: 2px solid #fff;
+            z-index: 10;
+        }
+
+        .bubble span {
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>单词消消乐</h1>
+
+    <div id="admin-zone">
+        <div id="input-form">
+            <input type="text" id="hzIn" placeholder="汉字">
+            <input type="text" id="pyIn" placeholder="拼音">
+            <button onclick="addCustomWord()">添加</button>
+        </div>
+        <button id="editBtn" class="hidden" onclick="clearCustomData()">编辑数据 (清空重置)</button>
+    </div>
+
+    <div id="timer">用时: 0s</div>
+    <div id="game-board"></div>
+
+    <script>
+        // 预置词汇列表
+        const defaultWords = [
+            ["吃", "chī"], ["没", "méi"], ["也", "yě"], ["中国菜", "Zhōngguócài"],
+            ["炸酱面", "zhájiàngmiàn"], ["饭", "fàn"], ["饿", "è"], ["咱们", "zánmen"],
+            ["请客", "qǐngkè"], ["好吃", "hǎochī"], ["还", "hái"], ["呢", "ne"],
+            ["一起", "yìqǐ"], ["点", "diǎn"], ["已经", "yǐjīng"], ["正在", "zhèngzài"],
+            ["烤鸭", "kǎoyā"], ["炒饭", "chǎofàn"], ["鱼香肉丝", "yúxiāngròusī"]
+        ];
+
+        let words = JSON.parse(localStorage.getItem('my_word_list')) || defaultWords;
+        let selected = [];
+        let startTime;
+        let timerHook;
+
+        function init() {
+            const board = document.getElementById('game-board');
+            board.innerHTML = '';
+            
+            // 存储逻辑：超过5条隐藏输入
+            const form = document.getElementById('input-form');
+            const editBtn = document.getElementById('editBtn');
+            if (words.length >= 5) {
+                form.classList.add('hidden');
+                editBtn.classList.remove('hidden');
+            }
+
+            // 构造配对项
+            let items = [];
+            words.forEach((pair, idx) => {
+                items.push({ text: pair[0], id: idx }); // 汉字
+                items.push({ text: pair[1], id: idx }); // 拼音
+            });
+
+            // 随机乱序
+            items.sort(() => Math.random() - 0.5);
+
+            items.forEach(data => {
+                const b = document.createElement('div');
+                b.className = 'bubble';
+                // 随机鲜亮颜色
+                b.style.backgroundColor = `hsl(${Math.random() * 360}, 65%, 55%)`;
+                b.innerHTML = `<span>${data.text}</span>`;
+                b.dataset.id = data.id;
+                b.onclick = () => handleTap(b);
+                board.appendChild(b);
+            });
+
+            startTimer();
+        }
+
+        function handleTap(el) {
+            if (el.classList.contains('selected') || selected.length >= 2) return;
+
+            playSfx(); // 播放音效
+            el.classList.add('selected');
+            selected.push(el);
+
+            if (selected.length === 2) {
+                const [b1, b2] = selected;
+                if (b1.dataset.id === b2.dataset.id) {
+                    // 匹配成功
+                    setTimeout(() => {
+                        b1.style.visibility = 'hidden';
+                        b2.style.visibility = 'hidden';
+                        selected = [];
+                        checkWin();
+                    }, 300);
+                } else {
+                    // 匹配失败
+                    setTimeout(() => {
+                        b1.classList.remove('selected');
+                        b2.classList.remove('selected');
+                        selected = [];
+                    }, 500);
+                }
+            }
+        }
+
+        // 音效逻辑：优先播放mp3，失败则合成音
+        function playSfx() {
+            try {
+                const audio = new Audio('泡泡音.mp3');
+                audio.play().catch(() => {
+                    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(800, ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(200, ctx.currentTime + 0.1);
+                    gain.gain.setValueAtTime(0.3, ctx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.1);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.1);
+                });
+            } catch(e) {}
+        }
+
+        function startTimer() {
+            clearInterval(timerHook);
+            startTime = Date.now();
+            timerHook = setInterval(() => {
+                const sec = Math.floor((Date.now() - startTime) / 1000);
+                document.getElementById('timer').innerText = `用时: ${sec}s`;
+            }, 1000);
+        }
+
+        function checkWin() {
+            const left = Array.from(document.querySelectorAll('.bubble'))
+                              .filter(b => b.style.visibility !== 'hidden');
+            if (left.length === 0) {
+                clearInterval(timerHook);
+                const finalTime = document.getElementById('timer').innerText;
+                alert(`恭喜你挑战成功！\n${finalTime}`);
+            }
+        }
+
+        function addCustomWord() {
+            const hz = document.getElementById('hzIn').value.trim();
+            const py = document.getElementById('pyIn').value.trim();
+            if (hz && py) {
+                words.push([hz, py]);
+                localStorage.setItem('my_word_list', JSON.stringify(words));
+                location.reload();
+            }
+        }
+
+        function clearCustomData() {
+            if (confirm("确定要清空自定义数据并恢复默认词库吗？")) {
+                localStorage.removeItem('my_word_list');
+                location.reload();
+            }
+        }
+
+        // 启动
+        init();
+    </script>
+</body>
+</html>
